@@ -19,7 +19,9 @@
 ```powershell
 py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
+python -m pip install -e .
 Copy-Item config.example.yaml config.yaml
 python -m a_share_lab run
 ```
@@ -37,9 +39,9 @@ python -m pytest
 每次实验写入一个带时间戳的目录：
 
 - `reports/<run_id>/summary.md`：结论、数据覆盖、样本外指标和限制。
-- `metrics.json`：Accuracy、Balanced Accuracy、AUC、方向基准、策略收益、最大回撤。
+- `metrics.json`：Accuracy、Balanced Accuracy、AUC、非重叠区间策略收益、最大回撤。
 - `predictions.csv`：每个模型逐日样本外预测。
-- `equity_curves.csv`：策略净值曲线。
+- `equity_curves.csv`：每隔 5 个交易日取一个预测点的非重叠区间净值曲线。
 
 只有当 C 在多个时间窗口、不同市场阶段、考虑交易成本后稳定优于 A，才有理由认为外部变量提供了增量信息。单次准确率高于 50% 不足以证明存在可交易优势。
 
@@ -48,8 +50,8 @@ python -m pytest
 1. 按时间顺序训练和测试，不随机打乱。
 2. 训练样本的 5 日前瞻标签不得跨越测试区间边界；代码采用 5 个交易日 purge。
 3. 特征只使用 t 日及之前可用的数据；外部序列滞后一条观测。
-4. 交易信号按 t 日收盘后生成，最早按下一交易日执行；回测收益按信号延后一日计算，并扣除双边成本假设。
-5. 5 日标签存在重叠，因此报告中的方向指标不是独立同分布样本的简单显著性检验。
+4. 交易信号按 t 日收盘后生成，回测用每隔 5 个交易日抽取一个信号，避免把重叠的 5 日收益错误地连续复利；扣除往返成本假设。
+5. 5 日标签存在重叠，因此方向指标不是独立同分布样本的简单显著性检验。
 6. 本项目只做研究回测，不能保证数据源完整、预测有效或未来收益。
 
 ## 配置
