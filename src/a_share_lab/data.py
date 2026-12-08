@@ -7,8 +7,7 @@ log = logging.getLogger(__name__)
 
 def _read_cache(path):
     if path.exists():
-        df = pd.read_csv(path, parse_dates=["date"]).set_index("date").sort_index()
-        return df
+        return pd.read_csv(path, parse_dates=["date"]).set_index("date").sort_index()
     return None
 
 def load_benchmark(code: str, start: str, end: str | None, cache_dir="data/raw", refresh=False):
@@ -51,14 +50,27 @@ def load_benchmark(code: str, start: str, end: str | None, cache_dir="data/raw",
             log.warning("AKShare %s 失败：%s", fn_name, exc)
     raise RuntimeError(f"无法获取 A 股指数 {code} 历史数据：{last_error}")
 
-def load_external(tickers: dict, start: str, end: str | None, cache_dir="data/raw", refresh=False):
-    """Download global-market daily closes. Return (wide dataframe, per-symbol errors)."""
-    from pathlib import Path
+def _naive_market_dates(index, timezone):
+    idx = pd.DatetimeIndex(pd.to_datetime(index))
+    if idx.tz is not None:
+        idx = idx.tz_convert(timezone).tz_localize(None)
+    return idx.normalize()
+
+def load_external(tickers: dict, start: str, end: str | None, cache_dir="data/raw",
+                  refresh=False, source_timezones: dict | None = None):
+    """Return daily closes, errors, and each source's exchange timezone.
+
+    Yahoo daily bars are date-labelled, not publication-timestamped. We therefore
+    conservatively mark a bar as available only at 23:59:59 on that exchange-local
+    calendar date, rather than pretending it was known at the local market close.
+    """
     import yfinance as yf
     root = Path(cache_dir)
     root.mkdir(parents=True, exist_ok=True)
-    frames, errors = [], {}
+    source_timezones = source_timezones or {}
+    frames, errors, used_timezones = [], {}, {}
     for name, ticker in tickers.items():
+        timezone = source_timezones.get(name, "America/New_York")
         cache = root / f"external_{name}.csv"
         try:
             cached = None if refresh else _read_cache(cache)
@@ -73,12 +85,15 @@ def load_external(tickers: dict, start: str, end: str | None, cache_dir="data/ra
                 if isinstance(close, pd.DataFrame):
                     close = close.iloc[:, 0]
                 s = pd.to_numeric(close, errors="coerce").dropna().rename(name)
+                s.index = _naive_market_dates(s.index, timezone)
                 pd.DataFrame({"close": s}).to_csv(cache, index_label="date")
-            s.index = pd.to_datetime(s.index).tz_localize(None)
+            s.index = _naive_market_dates(s.index, timezone)
+            s = s[~s.index.duplicated(keep="last")].sort_index()
             frames.append(s)
+            used_timezones[name] = timezone
         except Exception as exc:
             errors[name] = str(exc)
             log.warning("外部数据 %s (%s) 不可用：%s", name, ticker, exc)
     if not frames:
-        return pd.DataFrame(), errors
-    return pd.concat(frames, axis=1).sort_index(), errors
+        return pd.DataFrame(), errors, used_timezones
+    return pd.concat(frames, axis=1).sort_index(), errors, used_timezones
