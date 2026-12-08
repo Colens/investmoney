@@ -3,7 +3,7 @@ import logging
 import pandas as pd
 from .config import load_config
 from .data import load_benchmark, load_external
-from .features import build_features, build_target
+from .features import build_ashare_features, align_external_features, build_target
 from .modeling import walk_forward, calculate_metrics
 from .report import write_report
 
@@ -15,23 +15,30 @@ def run(args):
     print(f"下载 A 股基准指数 {d['benchmark_name']} ({d['benchmark_code']}) ...")
     ashare = load_benchmark(d["benchmark_code"], start, end, d["cache_dir"], d["refresh"])
     print(f"A股数据：{len(ashare)} 行，{ashare.index.min().date()} 至 {ashare.index.max().date()}")
-    external, errors = pd.DataFrame(), {}
+    features = build_ashare_features(ashare)
+    external, errors, used_timezones = pd.DataFrame(), {}, {}
+    alignment_audit = pd.DataFrame(index=ashare.index)
     if x.get("enabled", True):
-        print("下载外部市场数据 ...")
-        external, errors = load_external(x.get("tickers", {}), start, end, d["cache_dir"], d["refresh"])
-    features = build_features(ashare, external)
+        print("下载外部市场数据，并按真实可用时间对齐 ...")
+        external, errors, used_timezones = load_external(
+            x.get("tickers", {}), start, end, d["cache_dir"], d["refresh"],
+            x.get("source_timezones", {}))
+        if not external.empty:
+            ext_features, alignment_audit = align_external_features(
+                ashare.index, external, used_timezones, e.get("decision_time", "15:00"))
+            features = features.join(ext_features)
     target = build_target(ashare, int(e["horizon"]))
-    # Require at least one external observation for a fair A/B/C comparison.
-    if not external.empty:
-        ext_cols = [c for c in features if c.startswith("ext_")]
-        if ext_cols:
-            features = features.dropna(subset=ext_cols, how="all")
+    ext_cols = [c for c in features if c.startswith("ext_")]
+    if ext_cols:
+        features = features.dropna(subset=ext_cols, how="all")
     preds = walk_forward(features, target, int(e["horizon"]), int(e["train_min_years"]),
                          int(e["test_years"]), int(e["random_state"]))
     metrics = calculate_metrics(preds, float(e["transaction_cost_bps"]),
                                 float(e["probability_threshold"]), int(e["horizon"]))
     out = write_report(preds, metrics, errors, cost_bps=float(e["transaction_cost_bps"]),
-                       threshold=float(e["probability_threshold"]), horizon=int(e["horizon"]))
+                       threshold=float(e["probability_threshold"]), horizon=int(e["horizon"]),
+                       alignment_audit=alignment_audit, source_timezones=used_timezones,
+                       decision_time=e.get("decision_time", "15:00"))
     print("\n实验完成。结果目录：", out)
     for m in metrics:
         print(m["model"], "accuracy=", round(m["accuracy"], 4),
