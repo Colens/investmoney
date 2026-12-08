@@ -6,7 +6,8 @@ import matplotlib.pyplot as plt
 from .backtest import save_equity_curves
 
 def write_report(predictions, metrics, external_errors, output_root="reports",
-                 cost_bps=20, threshold=0.52, horizon=5):
+                 cost_bps=20, threshold=0.52, horizon=5, alignment_audit=None,
+                 source_timezones=None, decision_time="15:00"):
     run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
     out = Path(output_root) / run_id
     out.mkdir(parents=True, exist_ok=True)
@@ -21,13 +22,21 @@ def write_report(predictions, metrics, external_errors, output_root="reports",
     plt.tight_layout()
     plt.savefig(out / "equity_curves.png", dpi=150)
     plt.close()
+    if alignment_audit is not None and not alignment_audit.empty:
+        alignment_audit.to_csv(out / "external_alignment_audit.csv", index_label="ashare_date")
     lines = ["# 样本外实验报告", "", f"- 实验编号：{run_id}",
              f"- 生成时间：{datetime.now().isoformat(timespec='seconds')}",
+             f"- 决策时点：A股交易日 {decision_time}（Asia/Shanghai）",
+             "- 外部日线可用时点：对应交易所本地日期 23:59:59（保守假设）",
+             "- 对齐规则：按 UTC 时间戳 backward as-of，只取决策时点之前已可用的最近一根外部日线",
              f"- 预测目标：未来 {horizon} 个 A 股交易日收益方向",
              f"- 交易成本假设：单次往返 {cost_bps} bps",
              f"- 做多阈值：上涨概率 >= {threshold}",
              f"- 收益估算：每隔 {horizon} 个交易日取一个预测点，避免前瞻收益重叠", "",
-             "## 样本外指标", "",
+             "## 外部市场时区假设", ""]
+    for name, timezone in (source_timezones or {}).items():
+        lines.append(f"- {name}: {timezone}")
+    lines += ["", "## 样本外指标", "",
              "| 模型 | 样本数 | 准确率 | 平衡准确率 | AUC | 做多比例 | 策略累计收益 | 最大回撤 |",
              "|---|---:|---:|---:|---:|---:|---:|---:|"]
     for m in metrics:
@@ -39,13 +48,18 @@ def write_report(predictions, metrics, external_errors, output_root="reports",
         lines += [f"- {k}: {v}" for k, v in external_errors.items()]
     else:
         lines.append("- 本次配置的外部数据源均成功返回数据。")
+    if alignment_audit is not None and not alignment_audit.empty:
+        lines += ["", "## 时间对齐审计", "",
+                  "- 审计文件：external_alignment_audit.csv",
+                  "- 每个 A 股决策日均记录外部数据源日期及其保守可用时间；可逐行核验没有使用未来日期。"]
     lines += ["", "## 如何解读", "",
         "- 重点比较 C_combined 与 A_ashare_only 的样本外表现，而不是只看单一准确率。",
         "- B_external_only 用来观察外部信息本身是否包含方向信号。",
+        "- 外部收益先在各自市场交易日序列上计算，再按可用时间对齐；不会在 A 股日期序列上重复计算外盘收益。",
         "- 只有跨多个测试年份、市场阶段、成本假设仍稳健，才值得进一步研究。",
         "- 这里是非重叠 5 日区间的简化回测；不模拟停牌、涨跌停、指数成分调整、滑点及逐笔成交，不能直接据此实盘。",
         "- AUC、准确率和收益都可能受样本分布、指数成分变化及数据源修订影响。",
         "", "## 重要限制", "",
-        "本报告是历史样本外实验，不代表未来预测能力。若外部变量覆盖不足，B/C 模型可能不可用或结果不稳定。"]
+        "外部日线数据本身不提供统一的实际发布时间。本实验把每根日线保守视为在交易所本地日历日 23:59:59 才可用；若供应商的日线定义或修订机制不同，仍需进一步核验。"]
     (out / "summary.md").write_text("\n".join(lines), encoding="utf-8")
     return out
