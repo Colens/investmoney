@@ -67,10 +67,16 @@ def load_external(tickers: dict, start: str, end: str | None, cache_dir="data/ra
     import yfinance as yf
     root = Path(cache_dir)
     root.mkdir(parents=True, exist_ok=True)
-    source_timezones = source_timezones or {}
+    default_timezones = {
+        "SP500": "America/New_York", "NASDAQ": "America/New_York",
+        "VIX": "America/New_York", "DXY": "America/New_York",
+        "GOLD": "America/Chicago", "OIL": "America/Chicago",
+        "COPPER": "America/Chicago",
+    }
+    source_timezones = {**default_timezones, **(source_timezones or {})}
     frames, errors, used_timezones = [], {}, {}
     for name, ticker in tickers.items():
-        timezone = source_timezones.get(name, "America/New_York")
+        timezone = source_timezones.get(name, "UTC")
         cache = root / f"external_{name}.csv"
         try:
             cached = None if refresh else _read_cache(cache)
