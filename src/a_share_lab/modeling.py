@@ -1,10 +1,8 @@
-import numpy as np
 import pandas as pd
 from sklearn.impute import SimpleImputer
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.linear_model import LogisticRegression
-from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.metrics import accuracy_score, balanced_accuracy_score, roc_auc_score
 
 def make_model(seed=42):
@@ -56,27 +54,28 @@ def featuresets(features):
     b = [c for c in features.columns if c.startswith("ext_")]
     return {"A_ashare_only": a, "B_external_only": b, "C_combined": a + b}
 
-def calculate_metrics(predictions: pd.DataFrame, cost_bps=20, threshold=0.52):
+def calculate_metrics(predictions: pd.DataFrame, cost_bps=20, threshold=0.52, horizon=5):
     rows = []
     for name, df in predictions.groupby("model"):
+        df = df.sort_values("date").reset_index(drop=True)
         y, p = df["actual_up"].astype(int), df["prob_up"]
         pred = (p >= 0.5).astype(int)
         try:
             auc = float(roc_auc_score(y, p)) if y.nunique() > 1 else None
         except Exception:
             auc = None
-        # Signal formed at close t, execute next session; approximate holding
-        # period return uses the forward horizon label and deducts round-trip cost.
-        signal = (p >= threshold).astype(int)
-        gross = signal * df["forward_return"]
-        net = gross - signal * (cost_bps / 10000.0)
+        # Use non-overlapping horizon cohorts for portfolio-return estimates.
+        cohort = df.iloc[::horizon].copy()
+        signal = (cohort["prob_up"] >= threshold).astype(int)
+        net = signal * cohort["forward_return"] - signal * (cost_bps / 10000.0)
         equity = (1 + net.fillna(0)).cumprod()
         drawdown = equity / equity.cummax() - 1
         rows.append({"model": name, "samples": int(len(df)),
             "accuracy": float(accuracy_score(y, pred)),
             "balanced_accuracy": float(balanced_accuracy_score(y, pred)),
-            "auc": auc, "mean_forward_return_when_long": float(df.loc[signal == 1, "forward_return"].mean()) if signal.sum() else None,
+            "auc": auc, "mean_forward_return_when_long": float(cohort.loc[signal == 1, "forward_return"].mean()) if signal.sum() else None,
             "long_rate": float(signal.mean()), "strategy_total_return": float(equity.iloc[-1] - 1),
             "strategy_max_drawdown": float(drawdown.min()),
-            "buy_hold_total_return": float((1 + df["forward_return"]).prod() - 1)})
+            "nonoverlap_buy_hold_total_return": float((1 + cohort["forward_return"]).prod() - 1),
+            "strategy_cohorts": int(len(cohort))})
     return rows
