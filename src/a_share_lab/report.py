@@ -6,26 +6,27 @@ import matplotlib.pyplot as plt
 from .backtest import save_equity_curves
 
 def write_report(predictions, metrics, external_errors, output_root="reports",
-                 cost_bps=20, threshold=0.52):
+                 cost_bps=20, threshold=0.52, horizon=5):
     run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
     out = Path(output_root) / run_id
     out.mkdir(parents=True, exist_ok=True)
     predictions.to_csv(out / "predictions.csv", index=False)
     (out / "metrics.json").write_text(json.dumps(metrics, ensure_ascii=False, indent=2), encoding="utf-8")
-    equity = save_equity_curves(predictions, out / "equity_curves.csv", cost_bps, threshold)
+    equity = save_equity_curves(predictions, out / "equity_curves.csv", cost_bps, threshold, horizon)
     plt.figure(figsize=(11, 5))
     for name, group in equity.groupby("model"):
         plt.plot(pd.to_datetime(group["date"]), group["equity"], label=name)
-    plt.title("Out-of-sample strategy equity (illustrative, overlapping 5-day labels)")
+    plt.title(f"Out-of-sample equity ({horizon}-day non-overlapping cohorts)")
     plt.legend()
     plt.tight_layout()
     plt.savefig(out / "equity_curves.png", dpi=150)
     plt.close()
     lines = ["# 样本外实验报告", "", f"- 实验编号：{run_id}",
              f"- 生成时间：{datetime.now().isoformat(timespec='seconds')}",
-             f"- 预测目标：未来 5 个 A 股交易日收益方向",
+             f"- 预测目标：未来 {horizon} 个 A 股交易日收益方向",
              f"- 交易成本假设：单次往返 {cost_bps} bps",
-             f"- 做多阈值：上涨概率 >= {threshold}", "",
+             f"- 做多阈值：上涨概率 >= {threshold}",
+             f"- 收益估算：每隔 {horizon} 个交易日取一个预测点，避免前瞻收益重叠", "",
              "## 样本外指标", "",
              "| 模型 | 样本数 | 准确率 | 平衡准确率 | AUC | 做多比例 | 策略累计收益 | 最大回撤 |",
              "|---|---:|---:|---:|---:|---:|---:|---:|"]
@@ -42,7 +43,7 @@ def write_report(predictions, metrics, external_errors, output_root="reports",
         "- 重点比较 C_combined 与 A_ashare_only 的样本外表现，而不是只看单一准确率。",
         "- B_external_only 用来观察外部信息本身是否包含方向信号。",
         "- 只有跨多个测试年份、市场阶段、成本假设仍稳健，才值得进一步研究。",
-        "- 当前策略收益采用重叠 5 日前瞻收益标签的简化序列，不等同于严格资金占用/逐日持仓回测；不能直接据此实盘。",
+        "- 这里是非重叠 5 日区间的简化回测；不模拟停牌、涨跌停、指数成分调整、滑点及逐笔成交，不能直接据此实盘。",
         "- AUC、准确率和收益都可能受样本分布、指数成分变化及数据源修订影响。",
         "", "## 重要限制", "",
         "本报告是历史样本外实验，不代表未来预测能力。若外部变量覆盖不足，B/C 模型可能不可用或结果不稳定。"]
