@@ -53,7 +53,7 @@ def test_stale_external_data_is_not_carried_forward_forever():
         max_staleness_days=3,
     )
     assert pd.isna(features["ext_sp500_ret1"].iloc[1])
-    assert audit["SP500_source_date"].iloc[1] == "NaT"
+    assert pd.isna(audit["SP500_source_date"].iloc[1])
 
 
 def test_build_features_keeps_ashare_and_external_columns():
