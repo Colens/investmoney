@@ -1,0 +1,26 @@
+data:
+  start: "2015-01-01"
+  end: null
+  benchmark_name: "沪深300"
+  benchmark_code: "000300"
+  cache_dir: "data/raw"
+  refresh: false
+
+external:
+  enabled: true
+  tickers:
+    SP500: "^GSPC"
+    NASDAQ: "^IXIC"
+    GOLD: "GC=F"
+    OIL: "CL=F"
+    DXY: "DX-Y.NYB"
+    VIX: "^VIX"
+    COPPER: "HG=F"
+
+experiment:
+  horizon: 5
+  train_min_years: 5
+  test_years: 1
+  transaction_cost_bps: 20
+  probability_threshold: 0.52
+  random_state: 42
