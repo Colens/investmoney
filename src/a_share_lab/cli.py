@@ -21,15 +21,17 @@ def run(args):
         external, errors = load_external(x.get("tickers", {}), start, end, d["cache_dir"], d["refresh"])
     features = build_features(ashare, external)
     target = build_target(ashare, int(e["horizon"]))
-    # A/B/C are trained on the same rows to keep comparisons fair.
+    # Require at least one external observation for a fair A/B/C comparison.
     if not external.empty:
         ext_cols = [c for c in features if c.startswith("ext_")]
-        features = features.dropna(subset=ext_cols, how="all")
+        if ext_cols:
+            features = features.dropna(subset=ext_cols, how="all")
     preds = walk_forward(features, target, int(e["horizon"]), int(e["train_min_years"]),
                          int(e["test_years"]), int(e["random_state"]))
-    metrics = calculate_metrics(preds, float(e["transaction_cost_bps"]), float(e["probability_threshold"]))
+    metrics = calculate_metrics(preds, float(e["transaction_cost_bps"]),
+                                float(e["probability_threshold"]), int(e["horizon"]))
     out = write_report(preds, metrics, errors, cost_bps=float(e["transaction_cost_bps"]),
-                       threshold=float(e["probability_threshold"]))
+                       threshold=float(e["probability_threshold"]), horizon=int(e["horizon"]))
     print("\n实验完成。结果目录：", out)
     for m in metrics:
         print(m["model"], "accuracy=", round(m["accuracy"], 4),
