@@ -19,9 +19,10 @@ def test_external_bar_uses_latest_completed_exchange_local_date():
         index=pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-03"]))
     features, audit = align_external_features(
         ashare_dates, external, {"SP500": "America/New_York"})
-    assert audit["SP500_source_date"].iloc[0] == "2024-01-01 00:00:00"
-    assert audit["SP500_source_date"].iloc[1] == "2024-01-02 00:00:00"
-    assert audit["SP500_source_date"].iloc[2] == "2024-01-03 00:00:00"
+    source_dates = pd.to_datetime(audit["SP500_source_date"])
+    assert source_dates.iloc[0] == pd.Timestamp("2024-01-01")
+    assert source_dates.iloc[1] == pd.Timestamp("2024-01-02")
+    assert source_dates.iloc[2] == pd.Timestamp("2024-01-03")
     assert np.isclose(features["ext_sp500_ret1"].iloc[1], 0.01)
 
 def test_external_return_is_computed_on_source_sessions_before_alignment():
