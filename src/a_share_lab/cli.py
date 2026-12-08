@@ -1,0 +1,57 @@
+import argparse
+import logging
+import pandas as pd
+from .config import load_config
+from .data import load_benchmark, load_external
+from .features import build_features, build_target
+from .modeling import walk_forward, calculate_metrics
+from .report import write_report
+
+def run(args):
+    cfg = load_config(args.config)
+    d, e, x = cfg["data"], cfg["experiment"], cfg["external"]
+    start = args.start or d["start"]
+    end = args.end or d.get("end")
+    print(f"下载 A 股基准指数 {d['benchmark_name']} ({d['benchmark_code']}) ...")
+    ashare = load_benchmark(d["benchmark_code"], start, end, d["cache_dir"], d["refresh"])
+    print(f"A股数据：{len(ashare)} 行，{ashare.index.min().date()} 至 {ashare.index.max().date()}")
+    external, errors = pd.DataFrame(), {}
+    if x.get("enabled", True):
+        print("下载外部市场数据 ...")
+        external, errors = load_external(x.get("tickers", {}), start, end, d["cache_dir"], d["refresh"])
+    features = build_features(ashare, external)
+    target = build_target(ashare, int(e["horizon"]))
+    # A/B/C are trained on the same rows to keep comparisons fair.
+    if not external.empty:
+        ext_cols = [c for c in features if c.startswith("ext_")]
+        features = features.dropna(subset=ext_cols, how="all")
+    preds = walk_forward(features, target, int(e["horizon"]), int(e["train_min_years"]),
+                         int(e["test_years"]), int(e["random_state"]))
+    metrics = calculate_metrics(preds, float(e["transaction_cost_bps"]), float(e["probability_threshold"]))
+    out = write_report(preds, metrics, errors, cost_bps=float(e["transaction_cost_bps"]),
+                       threshold=float(e["probability_threshold"]))
+    print("\n实验完成。结果目录：", out)
+    for m in metrics:
+        print(m["model"], "accuracy=", round(m["accuracy"], 4),
+              "AUC=", None if m["auc"] is None else round(m["auc"], 4),
+              "strategy_return=", round(m["strategy_total_return"], 4))
+
+def main():
+    parser = argparse.ArgumentParser(description="A股外部信号预测实验室")
+    sub = parser.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("run", help="下载数据并运行样本外实验")
+    p.add_argument("--config", default="config.yaml")
+    p.add_argument("--start")
+    p.add_argument("--end")
+    sub.add_parser("report", help="列出最近实验报告")
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    if args.command == "run":
+        run(args)
+    else:
+        from pathlib import Path
+        dirs = sorted(Path("reports").glob("*/summary.md"), reverse=True)
+        if not dirs:
+            print("还没有实验报告。先运行：python -m a_share_lab run")
+        else:
+            print(dirs[0].read_text(encoding="utf-8"))
