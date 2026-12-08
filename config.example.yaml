@@ -16,7 +16,6 @@ external:
     DXY: "DX-Y.NYB"
     VIX: "^VIX"
     COPPER: "HG=F"
-  # Convert vendor date labels to conservative availability timestamps.
   source_timezones:
     SP500: "America/New_York"
     NASDAQ: "America/New_York"
@@ -25,6 +24,7 @@ external:
     DXY: "America/New_York"
     VIX: "America/New_York"
     COPPER: "America/Chicago"
+  max_staleness_days: 7
 
 experiment:
   horizon: 5
@@ -33,4 +33,4 @@ experiment:
   transaction_cost_bps: 20
   probability_threshold: 0.52
   random_state: 42
-  decision_time: "15:00"
+  decision_time: "15:10"
